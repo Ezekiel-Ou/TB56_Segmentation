@@ -1,0 +1,12 @@
+{
+    "stenoses": [
+        {
+            "location": [110, 209, 92],
+            "vessel": "R-P1P2",
+            "d_normal": 2.0,
+            "d_stenosis": 0.9,
+            "grade": "moderate"
+        }
+    ],
+    "missing": ["R-M1", "R-M2", "R-TS", "R-SigS", "L-SigS"]
+}

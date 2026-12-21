@@ -1,0 +1,31 @@
+{
+    "stenoses": [
+        {
+            "location": [133, 216, 20],
+            "vessel": "R-VA",
+            "d_normal": 2.35,
+            "d_stenosis": 1.09,
+            "grade": "moderate"
+        },
+        {
+            "location": [179, 191, 70],
+            "vessel": "L-P1P2",
+            "d_normal": 2.84,
+            "d_stenosis": 1.0,
+            "grade": "moderate"
+        },
+        {
+            "location": [97, 199, 79],
+            "vessel": "R-P1P2",
+            "d_normal": 2.5,
+            "d_stenosis": 1.03,
+            "grade": "moderate"
+        },
+        {
+            "location": [248, 272, 67],
+            "vessel": "L-TS",
+            "grade": "occlusion"
+        }
+    ],
+    "missing": []
+}

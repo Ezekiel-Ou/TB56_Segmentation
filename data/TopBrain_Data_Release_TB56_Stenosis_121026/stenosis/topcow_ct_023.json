@@ -1,0 +1,15 @@
+{
+    "stenoses": [
+        {
+            "location": [291, 284, 46],
+            "vessel": "L-SigS",
+            "grade": "occlusion"
+        },
+        {
+            "location": [279, 283, 35],
+            "vessel": "L-SigS",
+            "grade": "occlusion"
+        }
+    ],
+    "missing": []
+}

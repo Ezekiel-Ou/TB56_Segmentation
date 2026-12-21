@@ -1,0 +1,22 @@
+{
+    "stenoses": [
+        {
+            "location": [144, 158, 32],
+            "vessel": "L-VA",
+            "grade": "occlusion"
+        },
+        {
+            "location": [148, 165, 22],
+            "vessel": "L-VA",
+            "d_normal": 2.46,
+            "d_stenosis": 1.07,
+            "grade": "moderate"
+        },
+        {
+            "location": [135, 146, 47],
+            "vessel": "L-VA",
+            "grade": "occlusion"
+        }
+    ],
+    "missing": []
+}

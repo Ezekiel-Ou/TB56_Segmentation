@@ -1,0 +1,40 @@
+{
+    "stenoses": [
+        {
+            "location": [183, 108, 7],
+            "vessel": "L-ICA-C1-C5",
+            "grade": "occlusion"
+        },
+        {
+            "location": [87, 106, 11],
+            "vessel": "R-ICA-C1-C5",
+            "grade": "occlusion"
+        },
+        {
+            "location": [120, 153, 88],
+            "vessel": "R-P1P2",
+            "grade": "occlusion"
+        },
+        {
+            "location": [129, 114, 101],
+            "vessel": "R-A1A2",
+            "grade": "occlusion"
+        },
+        {
+            "location": [203, 170, 6],
+            "vessel": "L-VA",
+            "grade": "occlusion"
+        },
+        {
+            "location": [235, 120, 93],
+            "vessel": "L-M2",
+            "grade": "occlusion"
+        },
+        {
+            "location": [235, 204, 28],
+            "vessel": "L-SigS",
+            "grade": "occlusion"
+        }
+    ],
+    "missing": ["L-OA"]
+}

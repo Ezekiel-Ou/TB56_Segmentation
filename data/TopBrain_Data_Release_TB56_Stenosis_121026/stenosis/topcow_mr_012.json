@@ -1,0 +1,12 @@
+{
+    "stenoses": [
+        {
+            "location": [287, 336, 6],
+            "vessel": "L-VA",
+            "d_normal": 2.8,
+            "d_stenosis": 0.7,
+            "grade": "severe"
+        }
+    ],
+    "missing": []
+}

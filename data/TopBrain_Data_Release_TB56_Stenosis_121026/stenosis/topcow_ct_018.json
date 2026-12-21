@@ -1,0 +1,10 @@
+{
+    "stenoses": [
+        {
+            "location": [139, 269, 108],
+            "vessel": "StS",
+            "grade": "occlusion"
+        }
+    ],
+    "missing": ["R-TS", "L-TS", "R-SigS", "L-SigS"]
+}
