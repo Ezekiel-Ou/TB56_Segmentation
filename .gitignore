@@ -1,0 +1,7 @@
+/.venv/
+/data/*.zip
+/data/*.zip.part
+/data/*.zip.assembling
+/runs/
+__pycache__/
+.DS_Store
