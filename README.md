@@ -56,6 +56,7 @@ python baseline.py score-fold
 - 每折的 CTA 裁剪和标准化参数由该折的训练 CTA 估计。MRA 在单病例内估计强度参数。nnU-Net 仅用该折的训练病例规划网络和 spacing，然后对该折训练与验证扫描应用同一套变换。分割掩膜用最近邻重采样。
 - `runs/e0-fold0/` 保存 fold 0 的数据、计划、模型与折外预测。用 `prepare --fold 1` 准备 fold 1。对后续命令加全局参数 `--run runs/e0-fold1` 来指定该折。
 - 正式训练默认用 1000 epochs，也可用 `train --epochs N` 设定预算。恢复训练时用相同的 epochs 和 seed，再加 `--resume`。恢复 checkpoint 不保证随机增强序列逐步完全一致。
+- 已完成较短预算的训练，可以将 `--extend-from` 指向原运行目录，并用新的 `--run` 目录续训到更大的总轮数。新目录复用原预处理数据，保留原模型和预测结果。续训恢复 `checkpoint_final.pth` 的模型、优化器和训练历史，学习率从 `--extension-lr`（默认 `0.001`）开始在剩余轮数上按多项式衰减；新 `checkpoint_best.pth` 按追加轮次中的验证 EMA pseudo Dice 选取。续训中断后，重复同一命令并加 `--resume`。
 - 短跑用 `train --smoke-steps 100 --device cuda`，耗时和显存用于估算预算。短跑 checkpoint 写入独立的 `smoke_results`。小样本的 CPU 链路检查可用 `--device cpu --workers 0 --smoke-steps 2`。
 - `predict-fold` 默认保存 NIfTI 掩膜和原空间的 top-1 置信度 MHA。若只需要标签图，可加 `--skip-confidence`，E3 需要置信度。
 - `score-fold` 输出本地病例均值 Dice、CTA/MRA 汇总、逐类指标和拓扑指标。指标计算纳入预测或真值出现的前景类别，`--dice-only` 可跳过耗时的拓扑计算。
@@ -69,6 +70,12 @@ python baseline.py score-fold
 python baseline.py --experiment e1 train --epochs 1000 --device cuda
 python baseline.py --experiment e1 predict-fold --device cuda
 python baseline.py --experiment e1 score-fold
+
+# 可选：E1 已完成 300 epochs，继续到总计 1000 epochs，独立保存
+python baseline.py --run runs/e1-fold0-1000 --experiment e1 train \
+  --epochs 1000 --extend-from runs/e0-fold0 --extension-lr 0.001 --device cuda
+python baseline.py --run runs/e1-fold0-1000 --experiment e1 predict-fold --device cuda
+python baseline.py --run runs/e1-fold0-1000 --experiment e1 score-fold
 
 # E2
 python baseline.py --experiment e2 train --epochs 1000 --device cuda

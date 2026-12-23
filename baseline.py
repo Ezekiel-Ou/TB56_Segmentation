@@ -100,6 +100,27 @@ def export_training_artifacts(folder, fold, args, history):
     plot_training(rows, folder / "figures", title)
 
 
+def prepare_extension_run(run, source):
+    source = source.resolve()
+    if run == source:
+        raise ValueError("Use a separate --run directory when extending a completed training")
+    settings = read_json(source / "baseline.json")
+    for name in ("raw", "preprocessed"):
+        if not (source / name).is_dir():
+            raise ValueError(f"Missing source data directory: {source / name}")
+        destination = run / name
+        if (destination.exists() or destination.is_symlink()) and destination.resolve() != (source / name).resolve():
+            raise ValueError(f"Extension must reuse the source data: {destination}")
+    settings_path = run / "baseline.json"
+    if settings_path.exists() and read_json(settings_path) != settings:
+        raise ValueError("Extension run belongs to a different patient fold or preprocessing configuration")
+    write_json(settings_path, settings)
+    for name in ("raw", "preprocessed"):
+        destination = run / name
+        if not destination.exists():
+            destination.symlink_to((source / name).resolve(), target_is_directory=True)
+
+
 def train(run, settings, args):
     splits_path = run / "preprocessed" / DATASET / "splits_final.json"
     split = read_json(splits_path)[settings["fold"]]
@@ -113,6 +134,24 @@ def train(run, settings, args):
     if args.experiment != "e0":
         manifest = fold_manifest(args.manifest, settings)
         training["method"] = experiment_settings(args.experiment, manifest, settings)
+    source_checkpoint = None
+    if args.extend_from is not None:
+        source = args.extend_from.resolve()
+        source_folder = trainer_folder(source, experiment=args.experiment) / f"fold_{settings['fold']}"
+        source_training = read_json(source_folder / "tb56_training.json")
+        source_epochs = source_training["epochs"]
+        if args.smoke_steps or source_training.get("smoke_steps") or not 0 < source_epochs < args.epochs:
+            raise ValueError("Extension requires a completed formal training with fewer epochs than the new target")
+        if any(source_training.get(key) != training.get(key) for key in ("seed", "method")):
+            raise ValueError("Extension requires the same seed, experiment and training method")
+        source_checkpoint = source_folder / "checkpoint_final.pth"
+        if not source_checkpoint.is_file():
+            raise ValueError(f"Missing completed source checkpoint: {source_checkpoint}")
+        training["extension"] = {
+            "source_run": os.path.relpath(source, run),
+            "source_epochs": source_epochs,
+            "restart_lr": args.extension_lr if args.extension_lr is not None else 1e-3,
+        }
     if args.resume:
         if not training_file.exists() or read_json(training_file) != training:
             raise ValueError("Resume requires the original epochs, seed and smoke settings")
@@ -125,7 +164,7 @@ def train(run, settings, args):
             export_training_artifacts(folder, settings["fold"], args, checkpoint["logging"])
             print(f"Training already complete: {folder / 'checkpoint_final.pth'}")
             return
-        if not any(folder.glob("checkpoint_*.pth")):
+        if not any(folder.glob("checkpoint_*.pth")) and source_checkpoint is None:
             raise ValueError(f"No checkpoint to resume in {folder}")
     elif any(folder.glob("checkpoint_*.pth")):
         raise ValueError(f"{folder} already contains a checkpoint. Use --resume to continue.")
@@ -153,11 +192,32 @@ def train(run, settings, args):
     elif args.experiment == "e2":
         trainer.topology_labels = training["method"]["topology_labels"]
     trainer.num_epochs = training["epochs"]
+    if source_checkpoint is not None:
+        # nnU-Net's polynomial scheduler uses the absolute epoch counter. Scale
+        # its initial rate so it starts at restart_lr on the first added epoch
+        # and decays over the remaining epochs, including on subsequent resumes.
+        extension = training["extension"]
+        remaining_fraction = (trainer.num_epochs - extension["source_epochs"]) / trainer.num_epochs
+        trainer.initial_lr = extension["restart_lr"] / remaining_fraction ** 0.9
     if args.smoke_steps:
         trainer.num_iterations_per_epoch = args.smoke_steps
         trainer.num_val_iterations_per_epoch = min(args.smoke_steps, 5)
+    if source_checkpoint is not None and not any(folder.glob("checkpoint_*.pth")):
+        checkpoint = torch.load(source_checkpoint, map_location="cpu", weights_only=False)
+        if checkpoint["current_epoch"] != training["extension"]["source_epochs"]:
+            raise ValueError("Source checkpoint epoch does not match the completed training budget")
+        if checkpoint["trainer_name"] != trainer.__class__.__name__ or checkpoint["init_args"]["fold"] != settings["fold"]:
+            raise ValueError("Source checkpoint belongs to a different trainer or fold")
+        del checkpoint
+        # nnU-Net v2.6.2's load_checkpoint expects a filename in practice,
+        # even though its signature also advertises an in-memory dictionary.
+        trainer.load_checkpoint(str(source_checkpoint))
+        # The original run retains its best checkpoint. Select a new best only
+        # among the added epochs, while retaining the original training history.
+        trainer._best_ema = None
+    else:
+        maybe_load_checkpoint(trainer, args.resume, False)
     write_json(training_file, training)
-    maybe_load_checkpoint(trainer, args.resume, False)
     trainer.run_training()
     print(f"Checkpoint: {folder / 'checkpoint_final.pth'}")
     export_training_artifacts(folder, settings["fold"], args, trainer.logger.get_checkpoint())
@@ -327,6 +387,10 @@ def main():
     training.add_argument("--seed", type=int, default=42)
     training.add_argument("--workers", type=int, default=2)
     training.add_argument("--resume", action="store_true")
+    training.add_argument("--extend-from", type=Path,
+                          help="Continue from the completed checkpoint in another prepared run")
+    training.add_argument("--extension-lr", type=float,
+                          help="Learning rate at the first added epoch (default: 0.001)")
     training.add_argument("--manifest", type=Path, default=Path("data/manifest.json"))
     training.add_argument("--smoke-steps", type=int, default=0,
                           help="Run one short epoch and write separate smoke_results checkpoints")
@@ -366,6 +430,12 @@ def main():
     args = parser.parse_args()
     try:
         run = args.run.resolve()
+        if args.command == "train":
+            if args.extension_lr is not None and (args.extend_from is None or not np.isfinite(args.extension_lr)
+                                                  or args.extension_lr <= 0):
+                raise ValueError("--extension-lr requires --extend-from and a positive finite learning rate")
+            if args.extend_from is not None:
+                prepare_extension_run(run, args.extend_from)
         settings = read_json(run / "baseline.json")
         if args.command == "preprocess":
             if args.processes < 1:
