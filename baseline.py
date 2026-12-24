@@ -2,6 +2,7 @@
 import argparse
 import os
 from pathlib import Path
+from pickle import UnpicklingError
 import random
 import subprocess
 import sys
@@ -90,14 +91,44 @@ def experiment_settings(experiment, manifest, settings):
     return {}
 
 
-def export_training_artifacts(folder, fold, args, history):
+def export_training_artifacts(folder, fold, experiment, history, *, smoke=False):
     from plot_results import plot_training, write_training_history
 
     rows = write_training_history(history, folder / "training_history.csv")
-    title = f"{args.experiment.upper()} · Fold {fold}"
-    if args.smoke_steps:
+    title = f"{experiment.upper()} · Fold {fold}"
+    if smoke:
         title += " · Smoke test"
     plot_training(rows, folder / "figures", title)
+
+
+def plot_checkpoint_training(run, fold, experiment, results):
+    import torch
+
+    folder = trainer_folder(run, results, experiment) / f"fold_{fold}"
+    checkpoints = []
+    for name in ("checkpoint_final.pth", "checkpoint_latest.pth", "checkpoint_best.pth"):
+        path = folder / name
+        try:
+            checkpoints.append((path.stat().st_mtime_ns, path))
+        except FileNotFoundError:
+            continue
+    if not checkpoints:
+        raise ValueError(f"No training checkpoint saved yet in {folder}")
+
+    for _, path in sorted(checkpoints, reverse=True):
+        try:
+            checkpoint = torch.load(path, map_location="cpu", weights_only=False)
+        except (EOFError, OSError, RuntimeError, UnpicklingError) as error:
+            print(f"Could not read {path.name}: {error}. Trying the next checkpoint.", file=sys.stderr)
+            continue
+        history = checkpoint["logging"]
+        epoch = checkpoint["current_epoch"]
+        del checkpoint
+        print(f"Plotting {path.name} after {epoch} epochs")
+        export_training_artifacts(folder / "training_snapshot", fold, experiment, history,
+                                  smoke=results == "smoke_results")
+        return
+    raise ValueError(f"No readable training checkpoint in {folder}; retry after checkpoint saving finishes")
 
 
 def prepare_extension_run(run, source):
@@ -161,7 +192,8 @@ def train(run, settings, args):
 
             checkpoint = torch.load(folder / "checkpoint_final.pth", map_location="cpu",
                                     weights_only=False)
-            export_training_artifacts(folder, settings["fold"], args, checkpoint["logging"])
+            export_training_artifacts(folder, settings["fold"], args.experiment, checkpoint["logging"],
+                                      smoke=bool(args.smoke_steps))
             print(f"Training already complete: {folder / 'checkpoint_final.pth'}")
             return
         if not any(folder.glob("checkpoint_*.pth")) and source_checkpoint is None:
@@ -218,9 +250,27 @@ def train(run, settings, args):
     else:
         maybe_load_checkpoint(trainer, args.resume, False)
     write_json(training_file, training)
+
+    def export_progress():
+        export_training_artifacts(folder, settings["fold"], args.experiment, trainer.logger.get_checkpoint(),
+                                  smoke=bool(args.smoke_steps))
+
+    original_epoch_end = trainer.on_epoch_end
+    first_epoch = trainer.current_epoch + 1
+
+    def on_epoch_end():
+        original_epoch_end()
+        epoch = trainer.current_epoch
+        if epoch < trainer.num_epochs and (epoch == first_epoch or epoch % trainer.save_every == 0):
+            try:
+                export_progress()
+            except (OSError, ValueError) as error:
+                trainer.print_to_log_file(f"Could not export training figures at epoch {epoch}: {error}")
+
+    trainer.on_epoch_end = on_epoch_end
     trainer.run_training()
     print(f"Checkpoint: {folder / 'checkpoint_final.pth'}")
-    export_training_artifacts(folder, settings["fold"], args, trainer.logger.get_checkpoint())
+    export_progress()
 
 
 def load_predictor(run, fold, args):
@@ -394,6 +444,8 @@ def main():
     training.add_argument("--manifest", type=Path, default=Path("data/manifest.json"))
     training.add_argument("--smoke-steps", type=int, default=0,
                           help="Run one short epoch and write separate smoke_results checkpoints")
+    training_plot = commands.add_parser("plot-training", help="Export figures from a saved training checkpoint")
+    training_plot.add_argument("--results", choices=["results", "smoke_results"], default="results")
     single = commands.add_parser("predict")
     single.add_argument("image", type=Path)
     single.add_argument("output", type=Path)
@@ -449,6 +501,9 @@ def main():
             if args.epochs < 1 or args.workers < 0 or args.smoke_steps < 0:
                 raise ValueError("Invalid training schedule")
             train(run, settings, args)
+        elif args.command == "plot-training":
+            os.environ.setdefault("MPLCONFIGDIR", str(run / ".matplotlib"))
+            plot_checkpoint_training(run, settings["fold"], args.experiment, args.results)
         elif args.command == "predict":
             predictor = load_predictor(run, settings["fold"], args)
             predict(predictor, args.image, args.output, args.modality, settings["ct_intensity"],

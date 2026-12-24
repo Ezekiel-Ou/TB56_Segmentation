@@ -127,7 +127,13 @@ python baseline.py predict input.mha output.mha --modality ct --device cuda
 | 定性对比 | 选择一个接近中位表现的病例和一个困难病例，展示原图、真值、预测，以及漏检、误检与错分位置。 | `segmentation_<case>_<plane>_<slice>.*` |
 | 消融结果 | 同一批留出患者上的 Dice、clDice、HD95、连通分量误差、稀有类别检出 F1 和误分体素数。 | `experiment_comparison.*` |
 
-训练完成后，`train` 自动把训练 CSV 和图保存到对应模型的 `fold_N/` 下，图在其 `figures/` 子目录。执行 `score-fold` 会把验证图和 CSV 保存到预测目录的 `figures/`。所有图同时输出 220 dpi PNG 和 SVG。训练曲线用从 1 开始的 epoch 编号。nnU-Net 原有的 `progress.png` 仍可用于查看训练中的进度。 [nnU-Net 日志说明](https://github.com/MIC-DKFZ/nnUNet/blob/master/documentation/reference/logging.md)
+`train` 在本次启动后的第一轮结束、每次定期保存轮次（默认每 50 轮）和训练完成时，把训练 CSV 和图写到对应模型的 `fold_N/`，图在其 `figures/` 子目录。nnU-Net 的 `progress.png` 每轮更新。执行 `score-fold` 会把验证图和 CSV 保存到预测目录的 `figures/`。所有项目图同时输出 220 dpi PNG 和 SVG，训练曲线从第 1 轮开始编号。 [nnU-Net 日志说明](https://github.com/MIC-DKFZ/nnUNet/blob/master/documentation/reference/logging.md)
+
+已经启动的训练可以在另一个终端从最近保存的 checkpoint 导出快照。快照保存在对应 `fold_N/training_snapshot/`，其中 `training_history.csv` 记录已保存的轮次，`figures/` 保存损失和训练诊断图。
+
+```bash
+python baseline.py --run runs/e1-fold0-1000 --experiment e1 plot-training
+```
 
 只依赖公开标注即可生成类别覆盖图及输入/真值对照。默认截取真值血管面积最大的切片，可用 `--plane` 和 `--slice-index` 选择其他视角。
 
